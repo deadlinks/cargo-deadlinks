@@ -6,7 +6,7 @@ use std::process::{self, Command};
 use cargo_metadata::{Message, MetadataCommand};
 use serde_derive::Deserialize;
 
-use cargo_deadlinks::{walk_dir, CheckContext, HttpCheck};
+use cargo_deadlinks::{CheckContext, HttpCheck, walk_dir};
 
 mod shared;
 
@@ -69,7 +69,7 @@ fn parse_args() -> Result<MainArgs, shared::PicoError> {
 
     let mut args: Vec<_> = std::env::args_os().collect();
     args.remove(0);
-    if args.get(0).map_or(true, |arg| arg != "deadlinks") {
+    if args.first().is_none_or(|arg| arg != "deadlinks") {
         return Err(Error::ArgumentParsingFailed {
             cause: "cargo-deadlinks should be run as `cargo deadlinks`".into(),
         }
@@ -106,7 +106,13 @@ fn parse_args() -> Result<MainArgs, shared::PicoError> {
         flag_forbid_http: args.contains("--forbid-http"),
         cargo_args,
     };
-    args.finish()?;
+    let remaining = args.finish();
+    if !remaining.is_empty() {
+        return Err(pico_args::Error::ArgumentParsingFailed {
+            cause: format!("unexpected arguments: {:?}", remaining),
+        }
+        .into());
+    }
     if main_args.flag_forbid_http && main_args.flag_check_http {
         Err(pico_args::Error::ArgumentParsingFailed {
             cause: "--check-http and --forbid-http are mutually incompatible".into(),
@@ -213,9 +219,9 @@ fn determine_dir(
     });
     // Stolen from https://docs.rs/cargo_metadata/0.12.0/cargo_metadata/#examples
     let mut cargo_process = Command::new(cargo);
-    #[allow(clippy::needless_borrow)] // MSRV is 1.46
+    #[allow(clippy::needless_borrow)] // MSRV is 1.85
     cargo_process
-        .args(&[
+        .args([
             "doc",
             "--no-deps",
             "--message-format",
@@ -263,15 +269,22 @@ fn has_docs(target: &cargo_metadata::Target) -> bool {
     // and https://github.com/rust-lang/docs.rs/issues/503#issuecomment-562797599
     // for the difference between `kind` and `crate_type`
 
+    use cargo_metadata::TargetKind;
+
     let mut kinds = target.kind.iter();
     // By default, ignore binaries
     if target.crate_types.contains(&"bin".into()) {
         // But allow them if this is a literal bin, and not a test or example
-        kinds.all(|kind| kind == "bin")
+        kinds.all(|kind| matches!(kind, TargetKind::Bin))
     } else {
         // We also have to consider examples and tests that are libraries
         // (e.g. because of `cdylib`).
-        kinds.all(|kind| !["example", "test", "bench"].contains(&kind.as_str()))
+        kinds.all(|kind| {
+            !matches!(
+                kind,
+                TargetKind::Example | TargetKind::Test | TargetKind::Bench
+            )
+        })
     }
 }
 

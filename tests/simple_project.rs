@@ -22,7 +22,7 @@ fn remove_all(path: &str) {
 }
 
 fn deadlinks() -> Command {
-    let mut cmd = Command::cargo_bin("cargo-deadlinks").unwrap();
+    let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("cargo-deadlinks"));
     cmd.arg("deadlinks").env_remove("CARGO_TARGET_DIR");
     cmd
 }
@@ -78,10 +78,19 @@ mod simple_project {
         remove_all("./tests/simple_project/target2");
         assert_doc("./tests/simple_project", &[("CARGO_TARGET_DIR", "target2")]).success();
 
-        let target: &str = option_env!("TARGET").unwrap_or("x86_64-unknown-linux-gnu");
+        let target: String = option_env!("TARGET")
+            .map(|s: &'static str| s.to_string())
+            .unwrap_or_else(|| {
+                // Explicitly typed constants from std::env::consts
+                let os: &'static str = std::env::consts::OS;
+                let arch: &'static str = std::env::consts::ARCH;
+
+                // Formats into a dynamic String (e.g., "x86_64-unknown-freebsd")
+                format!("{}-unknown-{}", arch, os)
+            });
 
         remove_all("./tests/simple_project/target");
-        assert_doc("./tests/simple_project", &[("CARGO_BUILD_TARGET", target)]).success();
+        assert_doc("./tests/simple_project", &[("CARGO_BUILD_TARGET", &target)]).success();
 
         // fn it_shortens_path_on_error
         remove_all("./tests/simple_project/target");
@@ -91,8 +100,7 @@ mod simple_project {
 
         // without --debug, paths are shortened
         // NOTE: uses `deadlinks` to avoid rebuilding the docs
-        Command::cargo_bin("deadlinks")
-            .unwrap()
+        Command::new(assert_cmd::cargo::cargo_bin!("deadlinks"))
             .arg("./tests/simple_project/target/doc/simple_project")
             .assert()
             .failure()
@@ -102,8 +110,7 @@ mod simple_project {
             );
 
         // with --debug, paths are not shortened
-        Command::cargo_bin("deadlinks")
-            .unwrap()
+        Command::new(assert_cmd::cargo::cargo_bin!("deadlinks"))
             .arg("--debug")
             .arg("./tests/simple_project/target/doc/simple_project")
             .assert()
@@ -171,8 +178,7 @@ mod cli_args {
 
     #[test]
     fn missing_deadlinks_gives_helpful_error() {
-        Command::cargo_bin("cargo-deadlinks")
-            .unwrap()
+        Command::new(assert_cmd::cargo::cargo_bin!("cargo-deadlinks"))
             .assert()
             .failure()
             .stderr(contains("should be run as `cargo deadlinks`"));
@@ -189,13 +195,11 @@ mod cli_args {
 
     #[test]
     fn version_contains_binary_name() {
-        Command::cargo_bin("deadlinks")
-            .unwrap()
+        Command::new(assert_cmd::cargo::cargo_bin!("deadlinks"))
             .arg("--version")
             .assert()
             .stdout(starts_with("deadlinks "));
-        Command::cargo_bin("cargo-deadlinks")
-            .unwrap()
+        Command::new(assert_cmd::cargo::cargo_bin!("cargo-deadlinks"))
             .arg("deadlinks")
             .arg("--version")
             .assert()
